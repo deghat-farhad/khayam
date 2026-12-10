@@ -33,14 +33,14 @@ class TimeOfDayTest {
     @Test
     fun hoursOutsideRangeAreRejected() {
         for (hour in listOf(-1, 24, Int.MIN_VALUE, Int.MAX_VALUE)) {
-            assertInvalid { TimeOfDay(hour = hour, minute = 30) }
+            assertInvalid("construction(hour=$hour)") { TimeOfDay(hour = hour, minute = 30) }
         }
     }
 
     @Test
     fun minutesOutsideRangeAreRejected() {
         for (minute in listOf(-1, 60, Int.MIN_VALUE, Int.MAX_VALUE)) {
-            assertInvalid { TimeOfDay(hour = 12, minute = minute) }
+            assertInvalid("construction(minute=$minute)") { TimeOfDay(hour = 12, minute = minute) }
         }
     }
 
@@ -58,7 +58,7 @@ class TimeOfDayTest {
     fun copyRejectsInvalidHours() {
         val original = TimeOfDay(8, 15)
         for (hour in listOf(-1, 24, Int.MIN_VALUE, Int.MAX_VALUE)) {
-            assertInvalid { original.copy(hour = hour) }
+            assertInvalid("copy(hour=$hour)") { original.copy(hour = hour) }
         }
         assertEquals(TimeOfDay(8, 15), original)
     }
@@ -67,12 +67,12 @@ class TimeOfDayTest {
     fun copyRejectsInvalidMinutes() {
         val original = TimeOfDay(8, 15)
         for (minute in listOf(-1, 60, Int.MIN_VALUE, Int.MAX_VALUE)) {
-            assertInvalid { original.copy(minute = minute) }
+            assertInvalid("copy(minute=$minute)") { original.copy(minute = minute) }
         }
         assertEquals(TimeOfDay(8, 15), original)
     }
 
-    private fun assertInvalid(block: () -> Unit) {
-        assertThrows(IllegalArgumentException::class.java) { block() }
+    private fun assertInvalid(input: String, block: () -> Unit) {
+        assertThrows(IllegalArgumentException::class.java, { block() }, "$input should throw IllegalArgumentException")
     }
 }

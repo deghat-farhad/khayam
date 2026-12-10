@@ -89,11 +89,10 @@ class PoemListViewModelTest {
         hasPrevious = false,
     )
     private val deviceLocale: Locale = mockk()
-    private val savedStateHandle: SavedStateHandle = mockk()
+    private val savedStateHandle = SavedStateHandle()
 
     @BeforeEach
     fun setUp() {
-        every { savedStateHandle.get<Int>("initial_poem_id") } returns 0
         viewModel = PoemListViewModel(
             getPoems,
             poemItemMapper,
@@ -117,6 +116,7 @@ class PoemListViewModelTest {
         poemItems.forEachIndexed { index, poemItem ->
             every { poemItemMapper.mapToDomain(poemItem) } returns poems[index]
             every { poemItem.translation } returns translationItem
+            every { poemItem.id } returns index + 1
         }
         poems.forEachIndexed { index, poem ->
             every { poemItemMapper.mapToPresentation(poem) } returns poemItems[index]
@@ -263,7 +263,7 @@ class PoemListViewModelTest {
         val mockLastVisitedPoemFlow = MutableStateFlow(poems.last())
 
         coEvery { getLastVisitedPoem() } returns mockLastVisitedPoemFlow
-        every { poemItemMapper.mapToPresentation(mockPoem) } returns mockk()
+        every { poemItemMapper.mapToPresentation(mockPoem) } returns mockk(relaxed = true)
 
         viewModel.viewIsReady(deviceLocale)
 
@@ -565,10 +565,10 @@ class PoemListViewModelTest {
 
         val mockedPoemText = String.format(
             "%s\n%s\n%s\n%s",
-            poemItems.first().hemistich1,
-            poemItems.first().hemistich2,
-            poemItems.first().hemistich3,
-            poemItems.first().hemistich4
+            poemItems[lastVisitedPoemIndex].hemistich1,
+            poemItems[lastVisitedPoemIndex].hemistich2,
+            poemItems[lastVisitedPoemIndex].hemistich3,
+            poemItems[lastVisitedPoemIndex].hemistich4
         )
 
         val copiedPoem = viewModel.copyPoem()
@@ -744,6 +744,112 @@ class PoemListViewModelTest {
         viewModel.viewIsReady(deviceLocale)
 
         assertEquals(uiStateBeforeGetPoemsCall, viewModel.uiState.value)
+    }
+
+    private fun createViewModel(handle: SavedStateHandle) = PoemListViewModel(
+        getPoems, poemItemMapper, getSelectedTranslationOption, translationOptionsItemMapper,
+        searchManager, setLastVisitedPoem, getLastVisitedPoem, imageFileOutputStreamProvider,
+        imageFile, shareIntentProvider, useMatchSystemLanguageTranslation, useUntranslated, handle,
+    )
+
+    private fun selectedIndex(model: PoemListViewModel) =
+        (model.uiState.value as PoemListViewModel.UiState.Loaded).currentItemIndex
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `notification wins over delayed persisted emissions and reconstruction keeps selection`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val persisted = MutableStateFlow<Poem?>(lastVisitedPoem)
+        coEvery { getLastVisitedPoem() } returns persisted
+        val handle = SavedStateHandle(mapOf("initial_poem_id" to 3))
+        val first = createViewModel(handle)
+        first.viewIsReady(deviceLocale)
+        assertEquals(2, selectedIndex(first))
+        persisted.value = poems.first()
+        assertEquals(2, selectedIndex(first))
+
+        val restoredHandle = SavedStateHandle(mapOf(
+            "initial_poem_id" to 3,
+            "selected_poem_id" to handle.get<Int>("selected_poem_id"),
+        ))
+        val reconstructed = createViewModel(restoredHandle)
+        reconstructed.viewIsReady(deviceLocale)
+        assertEquals(2, selectedIndex(reconstructed))
+        reconstructed.setCurrentPoemIndex(1)
+        val afterNavigation = createViewModel(SavedStateHandle(mapOf(
+            "initial_poem_id" to 3, "selected_poem_id" to restoredHandle.get<Int>("selected_poem_id"),
+        )))
+        afterNavigation.viewIsReady(deviceLocale)
+        assertEquals(1, selectedIndex(afterNavigation))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `ordinary and invalid launch inputs choose a valid fallback`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val ordinary = createViewModel(SavedStateHandle())
+        ordinary.viewIsReady(deviceLocale)
+        assertEquals(1, selectedIndex(ordinary))
+        val unknown = createViewModel(SavedStateHandle(mapOf("initial_poem_id" to 999)))
+        unknown.viewIsReady(deviceLocale)
+        assertEquals(1, selectedIndex(unknown))
+        coEvery { getLastVisitedPoem() } returns flowOf(null)
+        val missing = createViewModel(SavedStateHandle(mapOf("initial_poem_id" to -1)))
+        missing.viewIsReady(deviceLocale)
+        assertEquals(0, selectedIndex(missing))
+        val invalidPoem: Poem = mockk()
+        val invalidItem: PoemItem = mockk { every { id } returns 999 }
+        every { poemItemMapper.mapToPresentation(invalidPoem) } returns invalidItem
+        coEvery { getLastVisitedPoem() } returns flowOf(invalidPoem)
+        val invalid = createViewModel(SavedStateHandle())
+        invalid.viewIsReady(deviceLocale)
+        assertEquals(0, selectedIndex(invalid))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `explicit selection survives stale persisted emission and reconstruction`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val persisted = MutableStateFlow<Poem?>(lastVisitedPoem)
+        coEvery { getLastVisitedPoem() } returns persisted
+        val handle = SavedStateHandle(mapOf("initial_poem_id" to 3))
+        val model = createViewModel(handle)
+        model.viewIsReady(deviceLocale)
+        model.setCurrentPoemIndex(0)
+        persisted.value = poems.last()
+        assertEquals(0, selectedIndex(model))
+        assertEquals(1, handle.get<Int>("selected_poem_id"))
+        val reconstructed = createViewModel(SavedStateHandle(mapOf(
+            "initial_poem_id" to 3, "selected_poem_id" to handle.get<Int>("selected_poem_id"),
+        )))
+        reconstructed.viewIsReady(deviceLocale)
+        assertEquals(0, selectedIndex(reconstructed))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `empty load is explicit and readiness retries without another collector`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        coEvery { getPoems(any()) } returns emptyList() andThen poems
+        every { poemItemMapper.mapToPresentation(emptyList<Poem>()) } returns emptyList()
+        viewModel.viewIsReady(deviceLocale)
+        assertEquals(PoemListViewModel.UiState.Empty, viewModel.uiState.value)
+        viewModel.viewIsReady(deviceLocale)
+        assertEquals(lastVisitedPoemIndex, selectedIndex(viewModel))
+        coVerify(exactly = 1) { getSelectedTranslationOption(any()) }
+        coVerify(exactly = 2) { getPoems(any()) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `failed load can be retried on readiness`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        coEvery { getPoems(any()) } throws Exception("temporary") andThen poems
+        viewModel.viewIsReady(deviceLocale)
+        assertTrue(viewModel.uiState.value is PoemListViewModel.UiState.Loading)
+        viewModel.viewIsReady(deviceLocale)
+        assertEquals(lastVisitedPoemIndex, selectedIndex(viewModel))
+        coVerify(exactly = 1) { getSelectedTranslationOption(any()) }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

@@ -48,10 +48,14 @@ class PoemListViewModel @Inject constructor(
     private val shareIntentProvider: ShareIntentProvider,
     private val useMatchSystemLanguageTranslation: UseMatchSystemLanguageTranslation,
     private val useUntranslated: UseUntranslated,
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
     val initialPoemId: Int? = savedStateHandle["initial_poem_id"]
+    private var initialPriorityActive = false
+    private var ready = false
+    private var loadInProgress = false
+    private var lastTranslationOption: TranslationOptionsItem? = null
 
     private val _uiState: MutableStateFlow<UiState> =
         MutableStateFlow(UiState.Loading(isTranslationOptionSelected = true))
@@ -59,16 +63,25 @@ class PoemListViewModel @Inject constructor(
     private val poemList get() = (_uiState.value as UiState.Loaded).poems
 
     fun viewIsReady(deviceLocale: Locale) {
-        if (_uiState.value !is UiState.Loading) {
+        if (ready) {
+            if (!loadInProgress && _uiState.value !is UiState.Loaded) {
+                lastTranslationOption?.let { option ->
+                    loadInProgress = true
+                    viewModelScope.launch { setLoadedState(option) }
+                }
+            }
             return
         }
+        ready = true
         onSelectedTranslationOptionChange(deviceLocale) { translationOptionsItem ->
             handleTranslationOptionSelection(
                 translationOptionsItem = translationOptionsItem,
             )
         }
         onLastVisitedPoemChanged { lastVisitedPoemItem ->
-            navigateToPoem(lastVisitedPoemItem)
+            if (!initialPriorityActive) {
+                navigateToPoem(lastVisitedPoemItem)
+            }
             updateSearchState()
         }
     }
@@ -80,14 +93,9 @@ class PoemListViewModel @Inject constructor(
             setIsTranslationOptionSelected()
             setToUseMatchingSystemLanguageTranslation()
         } else {
+            lastTranslationOption = translationOptionsItem
+            loadInProgress = true
             setLoadedState(translationOptionsItem)
-            navigateToInitialPoem()
-        }
-    }
-
-    private fun navigateToInitialPoem() {
-        (_uiState.value as? UiState.Loaded)?.let {
-            poemList.find { poemItem -> poemItem.id == initialPoemId }?.let(::navigateToPoem)
         }
     }
 
@@ -96,6 +104,8 @@ class PoemListViewModel @Inject constructor(
             is UiState.Loaded -> UiState.Loading(isTranslationOptionSelected = false)
 
             is UiState.Loading -> uiStateSnapshot.copy(isTranslationOptionSelected = false)
+
+            is UiState.Empty -> UiState.Loading(isTranslationOptionSelected = false)
         }
     }
 
@@ -117,8 +127,9 @@ class PoemListViewModel @Inject constructor(
 
     private fun navigateToPoem(poemItem: PoemItem) {
         (_uiState.value as? UiState.Loaded)?.let { uiStateSnapshot ->
-            val localIndexOfPoemItem = poemList.indexOf(poemItem)
+            val localIndexOfPoemItem = poemList.indexOfFirst { it.id == poemItem.id }
             if (localIndexOfPoemItem >= 0) {
+                savedStateHandle["selected_poem_id"] = poemList[localIndexOfPoemItem].id
                 _uiState.value = uiStateSnapshot.copy(
                     currentItemIndex = localIndexOfPoemItem,
                 )
@@ -139,6 +150,8 @@ class PoemListViewModel @Inject constructor(
 
     fun setCurrentPoemIndex(currentPoemIndex: Int) {
         poemList.getOrNull(currentPoemIndex)?.let { correspondingPoemItem ->
+            initialPriorityActive = true
+            navigateToPoem(correspondingPoemItem)
             setCurrentPoemItem(correspondingPoemItem)
         }
     }
@@ -173,9 +186,9 @@ class PoemListViewModel @Inject constructor(
                 ) {
                     poemList.indexOf(it)
                 }
+                updateSearchState()
                 if (nearestResult != null)
                     setCurrentPoemIndex(nearestResult)
-                updateSearchState()
             }
         }
     }
@@ -282,11 +295,23 @@ class PoemListViewModel @Inject constructor(
             null
             //todo: set some error state
         }?.let { poems ->
+            if (poems.isEmpty()) {
+                _uiState.value = UiState.Empty
+                loadInProgress = false
+                return
+            }
             val lastVisitedPoemItem = getLastVisitedPoem()
                 .firstOrNull()
                 ?.let { poemItemMapper.mapToPresentation(it) }
-
-            val initialPoemIndex = poems.indexOf(lastVisitedPoemItem).takeIf { it > 0 } ?: 0
+            val restoredId: Int? = savedStateHandle["selected_poem_id"]
+            val priorityIndex = listOf(restoredId, initialPoemId)
+                .filterNotNull()
+                .firstNotNullOfOrNull { id -> poems.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+            val initialPoemIndex = priorityIndex
+                ?: poems.indexOfFirst { it.id == lastVisitedPoemItem?.id }.takeIf { it >= 0 }
+                ?: 0
+            initialPriorityActive = priorityIndex != null
+            savedStateHandle["selected_poem_id"] = poems[initialPoemIndex].id
 
             _uiState.value = UiState.Loaded(
                 poems = poems,
@@ -295,6 +320,7 @@ class PoemListViewModel @Inject constructor(
                 showTranslationDecision = !isTranslationOptionSelected,
             )
         }
+        loadInProgress = false
     }
 
     private fun consumeEvent(
@@ -331,6 +357,8 @@ class PoemListViewModel @Inject constructor(
     )
 
     sealed class UiState {
+        data object Empty : UiState()
+
         data class Loading(
             val isTranslationOptionSelected: Boolean,
         ) : UiState()

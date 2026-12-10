@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -14,6 +15,8 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import com.vuxur.khayyam.R
 import androidx.core.content.FileProvider
 import com.vuxur.khayyam.ui.pages.poemList.view.viewModel.PoemListViewModel
 import com.vuxur.khayyam.utils.getCurrentLocale
@@ -102,6 +105,8 @@ fun PoemListRoute(
                 highlightPhrase = state.searchState.searchPhrase
             )
         }
+
+        PoemListViewModel.UiState.Empty -> Text(stringResource(R.string.no_poems_available))
 
         is PoemListViewModel.UiState.Loading -> {
         }

@@ -743,11 +743,9 @@ class PoemListViewModelTest {
 
         coEvery { getPoems(any()) } throws Exception()
 
-        val uiStateBeforeGetPoemsCall = viewModel.uiState.value
-
         viewModel.viewIsReady(deviceLocale)
 
-        assertEquals(uiStateBeforeGetPoemsCall, viewModel.uiState.value)
+        assertEquals(PoemListViewModel.UiState.Error, viewModel.uiState.value)
     }
 
     private fun createViewModel(handle: SavedStateHandle) = PoemListViewModel(
@@ -850,10 +848,31 @@ class PoemListViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         coEvery { getPoems(any()) } throws Exception("temporary") andThen poems
         viewModel.viewIsReady(deviceLocale)
-        assertTrue(viewModel.uiState.value is PoemListViewModel.UiState.Loading)
+        assertEquals(PoemListViewModel.UiState.Error, viewModel.uiState.value)
         viewModel.viewIsReady(deviceLocale)
         assertEquals(lastVisitedPoemIndex, selectedIndex(viewModel))
         coVerify(exactly = 1) { getSelectedTranslationOption(any()) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `empty retry failure is recoverable and distinct from empty`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        var calls = 0
+        coEvery { getPoems(any()) } coAnswers {
+            when (++calls) {
+                1 -> emptyList()
+                2 -> throw Exception("temporary")
+                else -> poems
+            }
+        }
+        every { poemItemMapper.mapToPresentation(emptyList<Poem>()) } returns emptyList()
+        viewModel.viewIsReady(deviceLocale)
+        assertEquals(PoemListViewModel.UiState.Empty, viewModel.uiState.value)
+        viewModel.viewIsReady(deviceLocale)
+        assertEquals(PoemListViewModel.UiState.Error, viewModel.uiState.value)
+        viewModel.viewIsReady(deviceLocale)
+        assertEquals(lastVisitedPoemIndex, selectedIndex(viewModel))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -925,6 +944,21 @@ class PoemListViewModelTest {
         assertEquals(2, selectedIndex(model))
         assertEquals(3, handle.get<Int>("selected_poem_id"))
         assertEquals(1, subscriptions)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `persisted update emitted before observer starts is selected`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        coEvery { getLastVisitedPoem() } returns flow {
+            emit(poems.first())
+            emit(poems.last())
+        }
+        val handle = SavedStateHandle()
+        val model = createViewModel(handle)
+        model.viewIsReady(deviceLocale)
+        assertEquals(2, selectedIndex(model))
+        assertEquals(3, handle.get<Int>("selected_poem_id"))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

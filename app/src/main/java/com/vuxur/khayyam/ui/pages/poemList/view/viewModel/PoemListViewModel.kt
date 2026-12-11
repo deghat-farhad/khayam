@@ -33,11 +33,11 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.shareIn
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 @HiltViewModel
 class PoemListViewModel @Inject constructor(
@@ -121,7 +121,7 @@ class PoemListViewModel @Inject constructor(
 
             is UiState.Loading -> uiStateSnapshot.copy(isTranslationOptionSelected = false)
 
-            is UiState.Empty -> UiState.Loading(isTranslationOptionSelected = false)
+            is UiState.Empty, is UiState.Error -> UiState.Loading(isTranslationOptionSelected = false)
         }
     }
 
@@ -156,7 +156,6 @@ class PoemListViewModel @Inject constructor(
     private fun onLastVisitedPoemChanged(action: (lastVisitedPoem: PoemItem) -> Unit) {
         viewModelScope.launch {
             lastVisited
-                .drop(1)
                 .mapNotNull { lastVisitedPoem ->
                     lastVisitedPoem?.let(poemItemMapper::mapToPresentation)
                 }.collect { lastVisitedPoemItem ->
@@ -311,10 +310,11 @@ class PoemListViewModel @Inject constructor(
             (_uiState.value as? UiState.Loading)?.isTranslationOptionSelected ?: true
         try {
             loadPoems(selectedTranslationOptionsItem)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            e.stackTrace
+            if (generation == loadGeneration) _uiState.value = UiState.Error
             null
-            //todo: set some error state
         }?.let { poems ->
             if (generation != loadGeneration) return
             if (poems.isEmpty()) {
@@ -322,8 +322,8 @@ class PoemListViewModel @Inject constructor(
                 loadInProgress = false
                 return
             }
-            val lastVisitedPoemItem = lastVisited
-                .firstOrNull()
+            lastVisited.firstOrNull()
+            val lastVisitedPoemItem = lastVisited.replayCache.lastOrNull()
                 ?.let { poemItemMapper.mapToPresentation(it) }
             if (generation != loadGeneration) return
             val restoredId: Int? = savedStateHandle["selected_poem_id"]
@@ -382,6 +382,7 @@ class PoemListViewModel @Inject constructor(
 
     sealed class UiState {
         data object Empty : UiState()
+        data object Error : UiState()
 
         data class Loading(
             val isTranslationOptionSelected: Boolean,

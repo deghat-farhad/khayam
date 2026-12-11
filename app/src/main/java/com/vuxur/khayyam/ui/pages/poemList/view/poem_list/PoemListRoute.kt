@@ -117,6 +117,13 @@ fun PoemListRoute(
             }
         }
 
+        PoemListViewModel.UiState.Error -> Column(Modifier.systemBarsPadding()) {
+            Text(stringResource(R.string.poems_load_failed))
+            Button(onClick = { viewModel.viewIsReady(currentLocale) }) {
+                Text(stringResource(R.string.retry))
+            }
+        }
+
         is PoemListViewModel.UiState.Loading -> {
         }
     }

@@ -209,6 +209,9 @@ class PoemListViewModel @Inject constructor(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
+                    initialPriorityActive = true
+                    navigateToPoem(poemItem)
+                    updateSearchState()
                     consumeEvent(Event.LastVisitedSaveFailed)
                 }
             }

@@ -1046,11 +1046,17 @@ class PoemListViewModelTest {
         model.viewIsReady(deviceLocale)
         model.setCurrentPoemIndex(2)
         persisted.value = poems.first()
-        assertEquals(0, selectedIndex(model))
-        assertEquals(1, handle.get<Int>("selected_poem_id"))
+        assertEquals(2, selectedIndex(model))
+        assertEquals(3, handle.get<Int>("selected_poem_id"))
         assertTrue((model.uiState.value as PoemListViewModel.UiState.Loaded).events.contains(
             PoemListViewModel.Event.LastVisitedSaveFailed
         ))
+        val displayedPoem = poemItems[2]
+        val expectedText = listOf(displayedPoem.hemistich1, displayedPoem.hemistich2,
+            displayedPoem.hemistich3, displayedPoem.hemistich4).joinToString("\n")
+        assertEquals(expectedText, model.copyPoem())
+        model.sharePoemText()
+        verify { mockIntent.putExtra(Intent.EXTRA_TEXT, expectedText) }
         val fresh = createViewModel(SavedStateHandle())
         fresh.viewIsReady(deviceLocale)
         assertEquals(0, selectedIndex(fresh))
@@ -1058,7 +1064,7 @@ class PoemListViewModelTest {
             "selected_poem_id" to handle.get<Int>("selected_poem_id"),
         )))
         reconstructed.viewIsReady(deviceLocale)
-        assertEquals(0, selectedIndex(reconstructed))
+        assertEquals(2, selectedIndex(reconstructed))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

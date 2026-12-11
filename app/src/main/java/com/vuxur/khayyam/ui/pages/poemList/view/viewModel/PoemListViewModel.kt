@@ -55,6 +55,7 @@ class PoemListViewModel @Inject constructor(
     private var initialPriorityActive = false
     private var ready = false
     private var loadInProgress = false
+    private var loadGeneration = 0
     private var lastTranslationOption: TranslationOptionsItem? = null
 
     private val _uiState: MutableStateFlow<UiState> =
@@ -67,7 +68,8 @@ class PoemListViewModel @Inject constructor(
             if (!loadInProgress && _uiState.value !is UiState.Loaded) {
                 lastTranslationOption?.let { option ->
                     loadInProgress = true
-                    viewModelScope.launch { setLoadedState(option) }
+                    val generation = ++loadGeneration
+                    viewModelScope.launch { setLoadedState(option, generation) }
                 }
             }
             return
@@ -90,12 +92,15 @@ class PoemListViewModel @Inject constructor(
         translationOptionsItem: TranslationOptionsItem,
     ) {
         if (translationOptionsItem is TranslationOptionsItem.None) {
+            loadGeneration++
+            loadInProgress = false
+            lastTranslationOption = null
             setIsTranslationOptionSelected()
             setToUseMatchingSystemLanguageTranslation()
         } else {
             lastTranslationOption = translationOptionsItem
             loadInProgress = true
-            setLoadedState(translationOptionsItem)
+            setLoadedState(translationOptionsItem, ++loadGeneration)
         }
     }
 
@@ -152,6 +157,7 @@ class PoemListViewModel @Inject constructor(
         poemList.getOrNull(currentPoemIndex)?.let { correspondingPoemItem ->
             initialPriorityActive = true
             navigateToPoem(correspondingPoemItem)
+            updateSearchState()
             setCurrentPoemItem(correspondingPoemItem)
         }
     }
@@ -186,9 +192,10 @@ class PoemListViewModel @Inject constructor(
                 ) {
                     poemList.indexOf(it)
                 }
-                updateSearchState()
                 if (nearestResult != null)
                     setCurrentPoemIndex(nearestResult)
+                else
+                    updateSearchState()
             }
         }
     }
@@ -285,7 +292,7 @@ class PoemListViewModel @Inject constructor(
         return poemItemMapper.mapToPresentation(getPoems(params))
     }
 
-    private suspend fun setLoadedState(selectedTranslationOptionsItem: TranslationOptionsItem) {
+    private suspend fun setLoadedState(selectedTranslationOptionsItem: TranslationOptionsItem, generation: Int) {
         val isTranslationOptionSelected =
             (_uiState.value as? UiState.Loading)?.isTranslationOptionSelected ?: true
         try {
@@ -295,6 +302,7 @@ class PoemListViewModel @Inject constructor(
             null
             //todo: set some error state
         }?.let { poems ->
+            if (generation != loadGeneration) return
             if (poems.isEmpty()) {
                 _uiState.value = UiState.Empty
                 loadInProgress = false
@@ -303,6 +311,7 @@ class PoemListViewModel @Inject constructor(
             val lastVisitedPoemItem = getLastVisitedPoem()
                 .firstOrNull()
                 ?.let { poemItemMapper.mapToPresentation(it) }
+            if (generation != loadGeneration) return
             val restoredId: Int? = savedStateHandle["selected_poem_id"]
             val priorityIndex = listOf(restoredId, initialPoemId)
                 .filterNotNull()
@@ -320,7 +329,7 @@ class PoemListViewModel @Inject constructor(
                 showTranslationDecision = !isTranslationOptionSelected,
             )
         }
-        loadInProgress = false
+        if (generation == loadGeneration) loadInProgress = false
     }
 
     private fun consumeEvent(

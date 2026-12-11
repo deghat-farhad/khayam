@@ -36,6 +36,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 import kotlin.random.Random
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -356,7 +357,8 @@ class PoemListViewModelTest {
                 capture(lambdaCapture)
             )
         } returns poems.indexOf(poems.last())
-        every { searchManager.checkSearchState(lastVisitedPoemIndex) } returns mockSearchState1 andThen mockSearchState2
+        every { searchManager.checkSearchState(lastVisitedPoemIndex) } returns mockSearchState1
+        every { searchManager.checkSearchState(2) } returns mockSearchState2
 
         // Call the function under test
         viewModel.viewIsReady(deviceLocale)
@@ -850,6 +852,55 @@ class PoemListViewModelTest {
         viewModel.viewIsReady(deviceLocale)
         assertEquals(lastVisitedPoemIndex, selectedIndex(viewModel))
         coVerify(exactly = 1) { getSelectedTranslationOption(any()) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `explicit selection updates search availability without persisted emission`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val before = PoemListViewModel.SearchState("word", true, true, false)
+        val after = PoemListViewModel.SearchState("word", true, false, true)
+        every { searchManager.checkSearchState(1) } returns before
+        every { searchManager.checkSearchState(2) } returns after
+        viewModel.viewIsReady(deviceLocale)
+        assertEquals(before, (viewModel.uiState.value as PoemListViewModel.UiState.Loaded).searchState)
+        viewModel.setCurrentPoemIndex(2)
+        val state = viewModel.uiState.value as PoemListViewModel.UiState.Loaded
+        assertEquals(2, state.currentItemIndex)
+        assertEquals(after, state.searchState)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `superseded retry cannot overwrite newer translation`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val newer: TranslationOptions.Specific = mockk()
+        val newerItem: TranslationOptionsItem.Specific = mockk()
+        val translations = MutableStateFlow<TranslationOptions>(specificTranslation)
+        val retry = CompletableDeferred<List<Poem>>()
+        var calls = 0
+        coEvery { getSelectedTranslationOption(any()) } returns translations
+        every { translationOptionsItemMapper.mapToPresentation(newer) } returns newerItem
+        every { translationOptionsItemMapper.mapToDomain(newerItem) } returns newer
+        every { poemItemMapper.mapToPresentation(emptyList<Poem>()) } returns emptyList()
+        val newerPoems = listOf(poems.last())
+        every { poemItemMapper.mapToPresentation(newerPoems) } returns listOf(poemItems.last())
+        coEvery { getPoems(any()) } coAnswers {
+            when (++calls) {
+                1 -> emptyList()
+                2 -> retry.await()
+                else -> newerPoems
+            }
+        }
+        viewModel.viewIsReady(deviceLocale)
+        assertEquals(PoemListViewModel.UiState.Empty, viewModel.uiState.value)
+        viewModel.viewIsReady(deviceLocale)
+        translations.value = newer
+        assertEquals(listOf(poemItems.last()), (viewModel.uiState.value as PoemListViewModel.UiState.Loaded).poems)
+        retry.complete(poems)
+        val state = viewModel.uiState.value as PoemListViewModel.UiState.Loaded
+        assertEquals(listOf(poemItems.last()), state.poems)
+        assertEquals(0, state.currentItemIndex)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

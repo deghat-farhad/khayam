@@ -39,4 +39,5 @@
     <string name="random_poem_notification_permission_rationale_caption">برای نمایش روزانه شعری از خیام، به مجوز نمایش اعلان‌ها نیاز داریم. با دادن این مجوز، بدون نیاز به باز کردن برنامه، هر روز یک شعر خیام دریافت می‌کنید.</string>
     <string name="allow">اجازه می‌دهم</string>
     <string name="no_thanks">نه، ممنون</string>
+    <string name="no_poems_available">شعری یافت نشد</string>
 </resources>

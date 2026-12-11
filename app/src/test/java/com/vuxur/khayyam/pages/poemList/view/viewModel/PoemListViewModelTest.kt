@@ -1040,6 +1040,46 @@ class PoemListViewModelTest {
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `empty and failed persisted streams fall back and respect notification`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        coEvery { getLastVisitedPoem() } returns kotlinx.coroutines.flow.emptyFlow()
+        val empty = createViewModel(SavedStateHandle())
+        empty.viewIsReady(deviceLocale)
+        assertEquals(0, selectedIndex(empty))
+        coEvery { getLastVisitedPoem() } returns flow { throw IllegalStateException("read failed") }
+        val failed = createViewModel(SavedStateHandle(mapOf("initial_poem_id" to 3)))
+        failed.viewIsReady(deviceLocale)
+        assertEquals(2, selectedIndex(failed))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `delayed save failure survives empty state until consumed`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val pending = CompletableDeferred<Unit>()
+        coEvery { setLastVisitedPoem(any()) } coAnswers { pending.await() }
+        every { poemItemMapper.mapToPresentation(emptyList<Poem>()) } returns emptyList()
+        val none = TranslationOptions.None
+        every { translationOptionsItemMapper.mapToPresentation(none) } returns TranslationOptionsItem.None
+        val translations = MutableStateFlow<TranslationOptions>(specificTranslation)
+        coEvery { getSelectedTranslationOption(any()) } returns translations
+        val model = createViewModel(SavedStateHandle())
+        coEvery { getPoems(any()) } returns poems andThen emptyList() andThen poems
+        model.viewIsReady(deviceLocale)
+        model.setCurrentPoemIndex(2)
+        translations.value = none
+        translations.value = specificTranslation
+        assertEquals(PoemListViewModel.UiState.Empty, model.uiState.value)
+        pending.completeExceptionally(IllegalStateException("write failed"))
+        model.viewIsReady(deviceLocale)
+        val event = PoemListViewModel.Event.LastVisitedSaveFailed
+        assertTrue((model.uiState.value as PoemListViewModel.UiState.Loaded).events.contains(event))
+        model.onEventConsumed(event)
+        assertFalse((model.uiState.value as PoemListViewModel.UiState.Loaded).events.contains(event))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     @AfterEach
     fun tearDown() {
         Dispatchers.resetMain()

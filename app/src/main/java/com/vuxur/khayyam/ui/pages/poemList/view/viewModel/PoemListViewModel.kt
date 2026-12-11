@@ -34,6 +34,8 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.onEmpty
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
@@ -62,8 +64,14 @@ class PoemListViewModel @Inject constructor(
     private val selectionWriteMutex = Mutex()
     private val lastVisited by lazy {
         kotlinx.coroutines.flow.flow { emitAll(getLastVisitedPoem()) }
+            .onEmpty { emit(null) }
+            .catch { e ->
+                if (e is CancellationException) throw e
+                emit(null)
+            }
             .shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
     }
+    private var saveFailurePending = false
     private var ready = false
     private var loadInProgress = false
     private var loadGeneration = 0
@@ -274,6 +282,7 @@ class PoemListViewModel @Inject constructor(
     fun onEventConsumed(
         eventConsumed: Event,
     ) {
+        if (eventConsumed == Event.LastVisitedSaveFailed) saveFailurePending = false
         (_uiState.value as? UiState.Loaded)?.let { uiStateSnapshot ->
             _uiState.value = uiStateSnapshot.copy(
                 events = uiStateSnapshot.events.filterNot { event ->
@@ -348,6 +357,7 @@ class PoemListViewModel @Inject constructor(
                 searchState = searchManager.checkSearchState(initialPoemIndex),
                 translation = poems.first().translation,
                 showTranslationDecision = !isTranslationOptionSelected,
+                events = if (saveFailurePending) listOf(Event.LastVisitedSaveFailed) else emptyList(),
             )
         }
         if (generation == loadGeneration) loadInProgress = false
@@ -356,6 +366,7 @@ class PoemListViewModel @Inject constructor(
     private fun consumeEvent(
         eventToConsume: Event,
     ) {
+        if (eventToConsume == Event.LastVisitedSaveFailed) saveFailurePending = true
         (_uiState.value as? UiState.Loaded)?.let { uiStateSnapshot ->
             _uiState.value = uiStateSnapshot.copy(
                 events = (uiStateSnapshot.events + eventToConsume)

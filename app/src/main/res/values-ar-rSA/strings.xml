@@ -42,4 +42,5 @@
     <string name="no_poems_available">لم يتم العثور على قصائد</string>
     <string name="retry">إعادة المحاولة</string>
     <string name="poems_load_failed">تعذّر تحميل القصائد.</string>
+    <string name="last_visited_save_failed">تعذر حفظ موضعك. قد لا تتم استعادته في المرة القادمة.</string>
 </resources>

@@ -41,4 +41,5 @@
     <string name="no_thanks">Нет, спасибо</string>
     <string name="no_poems_available">Стихотворения не найдены</string>
     <string name="retry">Повторить</string>
+    <string name="poems_load_failed">Не удалось загрузить стихотворения.</string>
 </resources>

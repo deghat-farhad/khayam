@@ -179,7 +179,13 @@ class PoemListViewModel @Inject constructor(
         )
         viewModelScope.launch {
             selectionWriteMutex.withLock {
-                setLastVisitedPoem(setLastVisitedPoemParams)
+                try {
+                    setLastVisitedPoem(setLastVisitedPoemParams)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Keep the selection usable for this session even if persistence fails.
+                }
                 navigateToPoem(poemItem)
                 updateSearchState()
             }

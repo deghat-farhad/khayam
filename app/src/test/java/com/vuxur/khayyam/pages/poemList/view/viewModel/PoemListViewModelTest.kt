@@ -984,6 +984,27 @@ class PoemListViewModelTest {
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `failed persistence still selects and reconstructs the requested poem`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val persisted = MutableStateFlow<Poem?>(lastVisitedPoem)
+        coEvery { getLastVisitedPoem() } returns persisted
+        coEvery { setLastVisitedPoem(any()) } throws IllegalStateException("write failed")
+        val handle = SavedStateHandle()
+        val model = createViewModel(handle)
+        model.viewIsReady(deviceLocale)
+        model.setCurrentPoemIndex(2)
+        persisted.value = poems.first()
+        assertEquals(2, selectedIndex(model))
+        assertEquals(3, handle.get<Int>("selected_poem_id"))
+        val reconstructed = createViewModel(SavedStateHandle(mapOf(
+            "selected_poem_id" to handle.get<Int>("selected_poem_id"),
+        )))
+        reconstructed.viewIsReady(deviceLocale)
+        assertEquals(2, selectedIndex(reconstructed))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     @AfterEach
     fun tearDown() {
         Dispatchers.resetMain()

@@ -41,4 +41,5 @@
     <string name="no_thanks">نه، ممنون</string>
     <string name="no_poems_available">شعری یافت نشد</string>
     <string name="retry">تلاش دوباره</string>
+    <string name="poems_load_failed">بارگذاری شعرها انجام نشد.</string>
 </resources>

@@ -167,6 +167,8 @@ class PoemListViewModel @Inject constructor(
     fun setCurrentPoemIndex(currentPoemIndex: Int) {
         poemList.getOrNull(currentPoemIndex)?.let { correspondingPoemItem ->
             initialPriorityActive = true
+            navigateToPoem(correspondingPoemItem)
+            updateSearchState()
             setCurrentPoemItem(correspondingPoemItem)
         }
     }
@@ -184,10 +186,8 @@ class PoemListViewModel @Inject constructor(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    // Keep the selection usable for this session even if persistence fails.
+                    consumeEvent(Event.LastVisitedSaveFailed)
                 }
-                navigateToPoem(poemItem)
-                updateSearchState()
             }
         }
     }
@@ -423,5 +423,6 @@ class PoemListViewModel @Inject constructor(
         ) : Event()
 
         data object NavigateToLanguageSetting : Event()
+        data object LastVisitedSaveFailed : Event()
     }
 }

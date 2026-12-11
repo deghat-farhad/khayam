@@ -66,6 +66,9 @@ fun PoemListRoute(
                     }
 
                     PoemListViewModel.Event.NavigateToLanguageSetting -> navigateToSetting()
+                    PoemListViewModel.Event.LastVisitedSaveFailed -> Toast.makeText(
+                        context, context.getString(R.string.last_visited_save_failed), Toast.LENGTH_LONG
+                    ).show()
                 }
                 viewModel.onEventConsumed(event)
             }

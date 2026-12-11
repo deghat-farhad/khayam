@@ -973,14 +973,43 @@ class PoemListViewModelTest {
         store.put("poems", model)
         model.viewIsReady(deviceLocale)
         model.setCurrentPoemIndex(2)
-        assertEquals(1, selectedIndex(model))
-        assertEquals(2, handle.get<Int>("selected_poem_id"))
+        assertEquals(2, selectedIndex(model))
+        assertEquals(3, handle.get<Int>("selected_poem_id"))
         store.clear()
         pending.complete(Unit)
+        val reconstructed = createViewModel(handle)
+        reconstructed.viewIsReady(deviceLocale)
+        assertEquals(2, selectedIndex(reconstructed))
         val fresh = createViewModel(SavedStateHandle())
         fresh.viewIsReady(deviceLocale)
         assertEquals(1, selectedIndex(fresh))
-        assertEquals(2, handle.get<Int>("selected_poem_id"))
+        assertEquals(3, handle.get<Int>("selected_poem_id"))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `selection survives cancellation after a simulated commit before write returns`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val persisted = MutableStateFlow<Poem?>(lastVisitedPoem)
+        val pending = CompletableDeferred<Unit>()
+        coEvery { getLastVisitedPoem() } returns persisted
+        coEvery { setLastVisitedPoem(any()) } coAnswers {
+            persisted.value = poems.last()
+            pending.await()
+        }
+        val handle = SavedStateHandle()
+        val model = createViewModel(handle)
+        val store = ViewModelStore()
+        store.put("poems", model)
+        model.viewIsReady(deviceLocale)
+        model.setCurrentPoemIndex(2)
+        store.clear()
+        val reconstructed = createViewModel(handle)
+        reconstructed.viewIsReady(deviceLocale)
+        assertEquals(2, selectedIndex(reconstructed))
+        val fresh = createViewModel(SavedStateHandle())
+        fresh.viewIsReady(deviceLocale)
+        assertEquals(2, selectedIndex(fresh))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -997,6 +1026,12 @@ class PoemListViewModelTest {
         persisted.value = poems.first()
         assertEquals(2, selectedIndex(model))
         assertEquals(3, handle.get<Int>("selected_poem_id"))
+        assertTrue((model.uiState.value as PoemListViewModel.UiState.Loaded).events.contains(
+            PoemListViewModel.Event.LastVisitedSaveFailed
+        ))
+        val fresh = createViewModel(SavedStateHandle())
+        fresh.viewIsReady(deviceLocale)
+        assertEquals(0, selectedIndex(fresh))
         val reconstructed = createViewModel(SavedStateHandle(mapOf(
             "selected_poem_id" to handle.get<Int>("selected_poem_id"),
         )))

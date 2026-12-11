@@ -41,4 +41,5 @@
     <string name="no_poems_available">No poems available.</string>
     <string name="poems_load_failed">Could not load poems.</string>
     <string name="retry">Retry</string>
+    <string name="last_visited_save_failed">Could not save your place. It may not be restored next time.</string>
 </resources>

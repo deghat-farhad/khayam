@@ -973,17 +973,39 @@ class PoemListViewModelTest {
         store.put("poems", model)
         model.viewIsReady(deviceLocale)
         model.setCurrentPoemIndex(2)
-        assertEquals(2, selectedIndex(model))
-        assertEquals(3, handle.get<Int>("selected_poem_id"))
+        assertEquals(1, selectedIndex(model))
+        assertEquals(2, handle.get<Int>("selected_poem_id"))
         store.clear()
         pending.complete(Unit)
         val reconstructed = createViewModel(handle)
         reconstructed.viewIsReady(deviceLocale)
-        assertEquals(2, selectedIndex(reconstructed))
+        assertEquals(1, selectedIndex(reconstructed))
         val fresh = createViewModel(SavedStateHandle())
         fresh.viewIsReady(deviceLocale)
         assertEquals(1, selectedIndex(fresh))
-        assertEquals(3, handle.get<Int>("selected_poem_id"))
+        assertEquals(2, handle.get<Int>("selected_poem_id"))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `selection writes complete in request order before publication`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val pending = CompletableDeferred<Unit>()
+        val writes = mutableListOf<Poem>()
+        coEvery { setLastVisitedPoem(any()) } coAnswers {
+            val poem = firstArg<SetLastVisitedPoemParams>().lastVisitedPoem
+            writes.add(poem)
+            if (poem == poems.first()) pending.await()
+        }
+        val model = createViewModel(SavedStateHandle())
+        model.viewIsReady(deviceLocale)
+        model.setCurrentPoemIndex(0)
+        model.setCurrentPoemIndex(2)
+        assertEquals(listOf(poems.first()), writes)
+        assertEquals(1, selectedIndex(model))
+        pending.complete(Unit)
+        assertEquals(listOf(poems.first(), poems.last()), writes)
+        assertEquals(2, selectedIndex(model))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -1014,7 +1036,7 @@ class PoemListViewModelTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `failed persistence still selects and reconstructs the requested poem`() = runTest {
+    fun `failed persistence reports failure without accepting the requested poem`() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val persisted = MutableStateFlow<Poem?>(lastVisitedPoem)
         coEvery { getLastVisitedPoem() } returns persisted
@@ -1024,8 +1046,8 @@ class PoemListViewModelTest {
         model.viewIsReady(deviceLocale)
         model.setCurrentPoemIndex(2)
         persisted.value = poems.first()
-        assertEquals(2, selectedIndex(model))
-        assertEquals(3, handle.get<Int>("selected_poem_id"))
+        assertEquals(0, selectedIndex(model))
+        assertEquals(1, handle.get<Int>("selected_poem_id"))
         assertTrue((model.uiState.value as PoemListViewModel.UiState.Loaded).events.contains(
             PoemListViewModel.Event.LastVisitedSaveFailed
         ))
@@ -1036,7 +1058,7 @@ class PoemListViewModelTest {
             "selected_poem_id" to handle.get<Int>("selected_poem_id"),
         )))
         reconstructed.viewIsReady(deviceLocale)
-        assertEquals(2, selectedIndex(reconstructed))
+        assertEquals(0, selectedIndex(reconstructed))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -1051,6 +1073,26 @@ class PoemListViewModelTest {
         val failed = createViewModel(SavedStateHandle(mapOf("initial_poem_id" to 3)))
         failed.viewIsReady(deviceLocale)
         assertEquals(2, selectedIndex(failed))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `failed initial read can be retried without saving fallback`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        var reads = 0
+        coEvery { getLastVisitedPoem() } coAnswers {
+            if (++reads == 1) flow { throw IllegalStateException("read failed") }
+            else flowOf(lastVisitedPoem)
+        }
+        val handle = SavedStateHandle()
+        val model = createViewModel(handle)
+        model.viewIsReady(deviceLocale)
+        assertEquals(PoemListViewModel.UiState.Error, model.uiState.value)
+        assertEquals(null, handle.get<Int>("selected_poem_id"))
+        model.viewIsReady(deviceLocale)
+        assertEquals(1, selectedIndex(model))
+        assertEquals(2, handle.get<Int>("selected_poem_id"))
+        assertEquals(2, reads)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

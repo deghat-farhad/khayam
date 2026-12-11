@@ -31,6 +31,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 
 @HiltViewModel
@@ -53,6 +59,11 @@ class PoemListViewModel @Inject constructor(
 
     val initialPoemId: Int? = savedStateHandle["initial_poem_id"]
     private var initialPriorityActive = false
+    private val selectionWriteMutex = Mutex()
+    private val lastVisited by lazy {
+        kotlinx.coroutines.flow.flow { emitAll(getLastVisitedPoem()) }
+            .shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
+    }
     private var ready = false
     private var loadInProgress = false
     private var loadGeneration = 0
@@ -144,7 +155,8 @@ class PoemListViewModel @Inject constructor(
 
     private fun onLastVisitedPoemChanged(action: (lastVisitedPoem: PoemItem) -> Unit) {
         viewModelScope.launch {
-            getLastVisitedPoem()
+            lastVisited
+                .drop(1)
                 .mapNotNull { lastVisitedPoem ->
                     lastVisitedPoem?.let(poemItemMapper::mapToPresentation)
                 }.collect { lastVisitedPoemItem ->
@@ -156,8 +168,6 @@ class PoemListViewModel @Inject constructor(
     fun setCurrentPoemIndex(currentPoemIndex: Int) {
         poemList.getOrNull(currentPoemIndex)?.let { correspondingPoemItem ->
             initialPriorityActive = true
-            navigateToPoem(correspondingPoemItem)
-            updateSearchState()
             setCurrentPoemItem(correspondingPoemItem)
         }
     }
@@ -169,7 +179,11 @@ class PoemListViewModel @Inject constructor(
             )
         )
         viewModelScope.launch {
-            setLastVisitedPoem(setLastVisitedPoemParams)
+            selectionWriteMutex.withLock {
+                setLastVisitedPoem(setLastVisitedPoemParams)
+                navigateToPoem(poemItem)
+                updateSearchState()
+            }
         }
     }
 
@@ -308,7 +322,7 @@ class PoemListViewModel @Inject constructor(
                 loadInProgress = false
                 return
             }
-            val lastVisitedPoemItem = getLastVisitedPoem()
+            val lastVisitedPoemItem = lastVisited
                 .firstOrNull()
                 ?.let { poemItemMapper.mapToPresentation(it) }
             if (generation != loadGeneration) return
@@ -325,6 +339,7 @@ class PoemListViewModel @Inject constructor(
             _uiState.value = UiState.Loaded(
                 poems = poems,
                 currentItemIndex = initialPoemIndex,
+                searchState = searchManager.checkSearchState(initialPoemIndex),
                 translation = poems.first().translation,
                 showTranslationDecision = !isTranslationOptionSelected,
             )

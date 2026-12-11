@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
 import com.vuxur.khayyam.domain.model.Poem
 import com.vuxur.khayyam.domain.model.Translation
 import com.vuxur.khayyam.domain.model.TranslationOptions
@@ -41,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -901,6 +903,50 @@ class PoemListViewModelTest {
         val state = viewModel.uiState.value as PoemListViewModel.UiState.Loaded
         assertEquals(listOf(poemItems.last()), state.poems)
         assertEquals(0, state.currentItemIndex)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `ordinary selection uses one ordered persisted stream`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val release = CompletableDeferred<Unit>()
+        var subscriptions = 0
+        coEvery { getLastVisitedPoem() } returns flow {
+            subscriptions++
+            emit(poems.first())
+            release.await()
+            emit(poems.last())
+        }
+        val handle = SavedStateHandle()
+        val model = createViewModel(handle)
+        model.viewIsReady(deviceLocale)
+        assertEquals(0, selectedIndex(model))
+        release.complete(Unit)
+        assertEquals(2, selectedIndex(model))
+        assertEquals(3, handle.get<Int>("selected_poem_id"))
+        assertEquals(1, subscriptions)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `cancelled pending write does not publish an uncommitted selection`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val pending = CompletableDeferred<Unit>()
+        coEvery { setLastVisitedPoem(any()) } coAnswers { pending.await() }
+        val handle = SavedStateHandle()
+        val model = createViewModel(handle)
+        val store = ViewModelStore()
+        store.put("poems", model)
+        model.viewIsReady(deviceLocale)
+        model.setCurrentPoemIndex(2)
+        assertEquals(1, selectedIndex(model))
+        assertEquals(2, handle.get<Int>("selected_poem_id"))
+        store.clear()
+        pending.complete(Unit)
+        val fresh = createViewModel(SavedStateHandle())
+        fresh.viewIsReady(deviceLocale)
+        assertEquals(1, selectedIndex(fresh))
+        assertEquals(2, handle.get<Int>("selected_poem_id"))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

@@ -40,4 +40,5 @@
     <string name="allow">السماح</string>
     <string name="no_thanks">لا، شكرًا</string>
     <string name="no_poems_available">لم يتم العثور على قصائد</string>
+    <string name="retry">إعادة المحاولة</string>
 </resources>

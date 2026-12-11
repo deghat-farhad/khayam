@@ -39,4 +39,5 @@
     <string name="allow">Allow</string>
     <string name="no_thanks">No Thanks</string>
     <string name="no_poems_available">No poems available.</string>
+    <string name="retry">Retry</string>
 </resources>

@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -106,7 +108,12 @@ fun PoemListRoute(
             )
         }
 
-        PoemListViewModel.UiState.Empty -> Text(stringResource(R.string.no_poems_available))
+        PoemListViewModel.UiState.Empty -> Column {
+            Text(stringResource(R.string.no_poems_available))
+            Button(onClick = { viewModel.viewIsReady(currentLocale) }) {
+                Text(stringResource(R.string.retry))
+            }
+        }
 
         is PoemListViewModel.UiState.Loading -> {
         }

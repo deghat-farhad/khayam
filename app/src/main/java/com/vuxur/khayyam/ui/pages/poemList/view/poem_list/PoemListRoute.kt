@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -108,7 +110,7 @@ fun PoemListRoute(
             )
         }
 
-        PoemListViewModel.UiState.Empty -> Column {
+        PoemListViewModel.UiState.Empty -> Column(Modifier.systemBarsPadding()) {
             Text(stringResource(R.string.no_poems_available))
             Button(onClick = { viewModel.viewIsReady(currentLocale) }) {
                 Text(stringResource(R.string.retry))

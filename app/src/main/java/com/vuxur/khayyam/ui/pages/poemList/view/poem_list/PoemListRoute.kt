@@ -4,16 +4,23 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import com.vuxur.khayyam.R
 import androidx.core.content.FileProvider
 import com.vuxur.khayyam.ui.pages.poemList.view.viewModel.PoemListViewModel
 import com.vuxur.khayyam.utils.getCurrentLocale
@@ -59,6 +66,9 @@ fun PoemListRoute(
                     }
 
                     PoemListViewModel.Event.NavigateToLanguageSetting -> navigateToSetting()
+                    PoemListViewModel.Event.LastVisitedSaveFailed -> Toast.makeText(
+                        context, context.getString(R.string.last_visited_save_failed), Toast.LENGTH_LONG
+                    ).show()
                 }
                 viewModel.onEventConsumed(event)
             }
@@ -101,6 +111,20 @@ fun PoemListRoute(
                 onChooseNotToUseUntranslated = viewModel::translationDecisionMade,
                 highlightPhrase = state.searchState.searchPhrase
             )
+        }
+
+        PoemListViewModel.UiState.Empty -> Column(Modifier.systemBarsPadding()) {
+            Text(stringResource(R.string.no_poems_available))
+            Button(onClick = { viewModel.viewIsReady(currentLocale) }) {
+                Text(stringResource(R.string.retry))
+            }
+        }
+
+        PoemListViewModel.UiState.Error -> Column(Modifier.systemBarsPadding()) {
+            Text(stringResource(R.string.poems_load_failed))
+            Button(onClick = { viewModel.viewIsReady(currentLocale) }) {
+                Text(stringResource(R.string.retry))
+            }
         }
 
         is PoemListViewModel.UiState.Loading -> {

@@ -31,7 +31,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.onEmpty
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 @HiltViewModel
 class PoemListViewModel @Inject constructor(
@@ -48,10 +59,29 @@ class PoemListViewModel @Inject constructor(
     private val shareIntentProvider: ShareIntentProvider,
     private val useMatchSystemLanguageTranslation: UseMatchSystemLanguageTranslation,
     private val useUntranslated: UseUntranslated,
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
     val initialPoemId: Int? = savedStateHandle["initial_poem_id"]
+    private var initialPriorityActive = false
+    private val selectionWriteMutex = Mutex()
+    private fun lastVisitedStream() = flow {
+        emitAll(getLastVisitedPoem().map { Result.success(it) })
+    }.onEmpty { emit(Result.success(null)) }
+        .catch { e ->
+            if (e is CancellationException) throw e
+            emit(Result.failure(e))
+        }.shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
+    private lateinit var lastVisited: kotlinx.coroutines.flow.SharedFlow<Result<com.vuxur.khayyam.domain.model.Poem?>>
+    private var lastVisitedObserver: Job? = null
+    private var readFailed = false
+    private var saveFailurePending = false
+    private var ready = false
+    private var loadInProgress = false
+    private var loadGeneration = 0
+    private var lastTranslationOption: TranslationOptionsItem? = null
+    private var currentLocale: Locale? = null
+    private var translationObserver: Job? = null
 
     private val _uiState: MutableStateFlow<UiState> =
         MutableStateFlow(UiState.Loading(isTranslationOptionSelected = true))
@@ -59,16 +89,52 @@ class PoemListViewModel @Inject constructor(
     private val poemList get() = (_uiState.value as UiState.Loaded).poems
 
     fun viewIsReady(deviceLocale: Locale) {
-        if (_uiState.value !is UiState.Loading) {
+        if (ready) {
+            if (currentLocale != deviceLocale) {
+                currentLocale = deviceLocale
+                translationObserver?.cancel()
+                loadGeneration++
+                loadInProgress = false
+                if (readFailed) {
+                    lastVisitedObserver?.cancel()
+                    lastVisited = lastVisitedStream()
+                    observeLastVisited()
+                    readFailed = false
+                }
+                onSelectedTranslationOptionChange(deviceLocale) { handleTranslationOptionSelection(it) }
+                return
+            }
+            if (!loadInProgress && _uiState.value !is UiState.Loaded) {
+                lastTranslationOption?.let { option ->
+                    if (readFailed) {
+                        lastVisitedObserver?.cancel()
+                        lastVisited = lastVisitedStream()
+                        observeLastVisited()
+                        readFailed = false
+                    }
+                    loadInProgress = true
+                    val generation = ++loadGeneration
+                    viewModelScope.launch { setLoadedState(option, generation) }
+                }
+            }
             return
         }
+        ready = true
+        currentLocale = deviceLocale
+        lastVisited = lastVisitedStream()
         onSelectedTranslationOptionChange(deviceLocale) { translationOptionsItem ->
             handleTranslationOptionSelection(
                 translationOptionsItem = translationOptionsItem,
             )
         }
+        observeLastVisited()
+    }
+
+    private fun observeLastVisited() {
         onLastVisitedPoemChanged { lastVisitedPoemItem ->
-            navigateToPoem(lastVisitedPoemItem)
+            if (!initialPriorityActive) {
+                navigateToPoem(lastVisitedPoemItem)
+            }
             updateSearchState()
         }
     }
@@ -77,17 +143,15 @@ class PoemListViewModel @Inject constructor(
         translationOptionsItem: TranslationOptionsItem,
     ) {
         if (translationOptionsItem is TranslationOptionsItem.None) {
+            loadGeneration++
+            loadInProgress = false
+            lastTranslationOption = null
             setIsTranslationOptionSelected()
             setToUseMatchingSystemLanguageTranslation()
         } else {
-            setLoadedState(translationOptionsItem)
-            navigateToInitialPoem()
-        }
-    }
-
-    private fun navigateToInitialPoem() {
-        (_uiState.value as? UiState.Loaded)?.let {
-            poemList.find { poemItem -> poemItem.id == initialPoemId }?.let(::navigateToPoem)
+            lastTranslationOption = translationOptionsItem
+            loadInProgress = true
+            setLoadedState(translationOptionsItem, ++loadGeneration)
         }
     }
 
@@ -96,6 +160,8 @@ class PoemListViewModel @Inject constructor(
             is UiState.Loaded -> UiState.Loading(isTranslationOptionSelected = false)
 
             is UiState.Loading -> uiStateSnapshot.copy(isTranslationOptionSelected = false)
+
+            is UiState.Empty, is UiState.Error -> UiState.Loading(isTranslationOptionSelected = false)
         }
     }
 
@@ -103,7 +169,7 @@ class PoemListViewModel @Inject constructor(
         deviceLocale: Locale,
         action: suspend (selectedPoemTranslationOptionsItem: TranslationOptionsItem) -> Unit,
     ) {
-        viewModelScope.launch {
+        translationObserver = viewModelScope.launch {
             val getSelectedTranslationOptionParams = GetSelectedTranslationOptionParams(
                 deviceLocale
             )
@@ -117,8 +183,9 @@ class PoemListViewModel @Inject constructor(
 
     private fun navigateToPoem(poemItem: PoemItem) {
         (_uiState.value as? UiState.Loaded)?.let { uiStateSnapshot ->
-            val localIndexOfPoemItem = poemList.indexOf(poemItem)
+            val localIndexOfPoemItem = poemList.indexOfFirst { it.id == poemItem.id }
             if (localIndexOfPoemItem >= 0) {
+                savedStateHandle["selected_poem_id"] = poemList[localIndexOfPoemItem].id
                 _uiState.value = uiStateSnapshot.copy(
                     currentItemIndex = localIndexOfPoemItem,
                 )
@@ -127,10 +194,10 @@ class PoemListViewModel @Inject constructor(
     }
 
     private fun onLastVisitedPoemChanged(action: (lastVisitedPoem: PoemItem) -> Unit) {
-        viewModelScope.launch {
-            getLastVisitedPoem()
-                .mapNotNull { lastVisitedPoem ->
-                    lastVisitedPoem?.let(poemItemMapper::mapToPresentation)
+        lastVisitedObserver = viewModelScope.launch {
+            lastVisited
+                .mapNotNull { result ->
+                    result.getOrNull()?.let(poemItemMapper::mapToPresentation)
                 }.collect { lastVisitedPoemItem ->
                     action(lastVisitedPoemItem)
                 }
@@ -149,8 +216,19 @@ class PoemListViewModel @Inject constructor(
                 poemItem
             )
         )
+        initialPriorityActive = true
+        navigateToPoem(poemItem)
+        updateSearchState()
         viewModelScope.launch {
-            setLastVisitedPoem(setLastVisitedPoemParams)
+            selectionWriteMutex.withLock {
+                try {
+                    setLastVisitedPoem(setLastVisitedPoemParams)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    consumeEvent(Event.LastVisitedSaveFailed)
+                }
+            }
         }
     }
 
@@ -175,7 +253,8 @@ class PoemListViewModel @Inject constructor(
                 }
                 if (nearestResult != null)
                     setCurrentPoemIndex(nearestResult)
-                updateSearchState()
+                else
+                    updateSearchState()
             }
         }
     }
@@ -235,6 +314,7 @@ class PoemListViewModel @Inject constructor(
     fun onEventConsumed(
         eventConsumed: Event,
     ) {
+        if (eventConsumed == Event.LastVisitedSaveFailed) saveFailurePending = false
         (_uiState.value as? UiState.Loaded)?.let { uiStateSnapshot ->
             _uiState.value = uiStateSnapshot.copy(
                 events = uiStateSnapshot.events.filterNot { event ->
@@ -272,34 +352,59 @@ class PoemListViewModel @Inject constructor(
         return poemItemMapper.mapToPresentation(getPoems(params))
     }
 
-    private suspend fun setLoadedState(selectedTranslationOptionsItem: TranslationOptionsItem) {
+    private suspend fun setLoadedState(selectedTranslationOptionsItem: TranslationOptionsItem, generation: Int) {
         val isTranslationOptionSelected =
             (_uiState.value as? UiState.Loading)?.isTranslationOptionSelected ?: true
         try {
             loadPoems(selectedTranslationOptionsItem)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            e.stackTrace
+            if (generation == loadGeneration) _uiState.value = UiState.Error
             null
-            //todo: set some error state
         }?.let { poems ->
-            val lastVisitedPoemItem = getLastVisitedPoem()
-                .firstOrNull()
+            if (generation != loadGeneration) return
+            if (poems.isEmpty()) {
+                _uiState.value = UiState.Empty
+                loadInProgress = false
+                return
+            }
+            val readResult = lastVisited.firstOrNull()
+            val lastVisitedPoemItem = readResult?.getOrNull()
                 ?.let { poemItemMapper.mapToPresentation(it) }
-
-            val initialPoemIndex = poems.indexOf(lastVisitedPoemItem).takeIf { it > 0 } ?: 0
+            if (generation != loadGeneration) return
+            val restoredId: Int? = savedStateHandle["selected_poem_id"]
+            val priorityIndex = listOf(restoredId, initialPoemId)
+                .filterNotNull()
+                .firstNotNullOfOrNull { id -> poems.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+            if (readResult?.isFailure == true && priorityIndex == null) {
+                readFailed = true
+                _uiState.value = UiState.Error
+                loadInProgress = false
+                return
+            }
+            val initialPoemIndex = priorityIndex
+                ?: poems.indexOfFirst { it.id == lastVisitedPoemItem?.id }.takeIf { it >= 0 }
+                ?: 0
+            initialPriorityActive = priorityIndex != null
+            savedStateHandle["selected_poem_id"] = poems[initialPoemIndex].id
 
             _uiState.value = UiState.Loaded(
                 poems = poems,
                 currentItemIndex = initialPoemIndex,
+                searchState = searchManager.checkSearchState(initialPoemIndex),
                 translation = poems.first().translation,
                 showTranslationDecision = !isTranslationOptionSelected,
+                events = if (saveFailurePending) listOf(Event.LastVisitedSaveFailed) else emptyList(),
             )
         }
+        if (generation == loadGeneration) loadInProgress = false
     }
 
     private fun consumeEvent(
         eventToConsume: Event,
     ) {
+        if (eventToConsume == Event.LastVisitedSaveFailed) saveFailurePending = true
         (_uiState.value as? UiState.Loaded)?.let { uiStateSnapshot ->
             _uiState.value = uiStateSnapshot.copy(
                 events = (uiStateSnapshot.events + eventToConsume)
@@ -331,6 +436,9 @@ class PoemListViewModel @Inject constructor(
     )
 
     sealed class UiState {
+        data object Empty : UiState()
+        data object Error : UiState()
+
         data class Loading(
             val isTranslationOptionSelected: Boolean,
         ) : UiState()
@@ -364,5 +472,6 @@ class PoemListViewModel @Inject constructor(
         ) : Event()
 
         data object NavigateToLanguageSetting : Event()
+        data object LastVisitedSaveFailed : Event()
     }
 }

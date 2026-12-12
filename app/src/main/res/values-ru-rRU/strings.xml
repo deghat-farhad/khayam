@@ -39,4 +39,8 @@
     <string name="random_poem_notification_permission_rationale_caption">Чтобы отправлять вам ежедневное стихотворение Хайяма, нам нужно разрешение на показ уведомлений. Это поможет вам получать новое стихотворение каждый день без открытия приложения.</string>
     <string name="allow">Разрешить</string>
     <string name="no_thanks">Нет, спасибо</string>
+    <string name="no_poems_available">Стихотворения не найдены</string>
+    <string name="retry">Повторить</string>
+    <string name="poems_load_failed">Не удалось загрузить стихотворения.</string>
+    <string name="last_visited_save_failed">Не удалось сохранить ваше место. В следующий раз оно может не восстановиться.</string>
 </resources>

@@ -973,17 +973,17 @@ class PoemListViewModelTest {
         store.put("poems", model)
         model.viewIsReady(deviceLocale)
         model.setCurrentPoemIndex(2)
-        assertEquals(1, selectedIndex(model))
-        assertEquals(2, handle.get<Int>("selected_poem_id"))
+        assertEquals(2, selectedIndex(model))
+        assertEquals(3, handle.get<Int>("selected_poem_id"))
         store.clear()
         pending.complete(Unit)
         val reconstructed = createViewModel(handle)
         reconstructed.viewIsReady(deviceLocale)
-        assertEquals(1, selectedIndex(reconstructed))
+        assertEquals(2, selectedIndex(reconstructed))
         val fresh = createViewModel(SavedStateHandle())
         fresh.viewIsReady(deviceLocale)
         assertEquals(1, selectedIndex(fresh))
-        assertEquals(2, handle.get<Int>("selected_poem_id"))
+        assertEquals(3, handle.get<Int>("selected_poem_id"))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -1002,7 +1002,12 @@ class PoemListViewModelTest {
         model.setCurrentPoemIndex(0)
         model.setCurrentPoemIndex(2)
         assertEquals(listOf(poems.first()), writes)
-        assertEquals(1, selectedIndex(model))
+        assertEquals(2, selectedIndex(model))
+        val displayed = poemItems.last()
+        val text = listOf(displayed.hemistich1, displayed.hemistich2, displayed.hemistich3, displayed.hemistich4).joinToString("\n")
+        assertEquals(text, model.copyPoem())
+        model.sharePoemText()
+        verify { mockIntent.putExtra(Intent.EXTRA_TEXT, text) }
         pending.complete(Unit)
         assertEquals(listOf(poems.first(), poems.last()), writes)
         assertEquals(2, selectedIndex(model))
@@ -1019,11 +1024,12 @@ class PoemListViewModelTest {
             persisted.value = poems.last()
             pending.await()
         }
-        val handle = SavedStateHandle()
+        val handle = SavedStateHandle(mapOf("initial_poem_id" to 1))
         val model = createViewModel(handle)
         val store = ViewModelStore()
         store.put("poems", model)
         model.viewIsReady(deviceLocale)
+        assertEquals(0, selectedIndex(model))
         model.setCurrentPoemIndex(2)
         store.clear()
         val reconstructed = createViewModel(handle)
@@ -1032,6 +1038,27 @@ class PoemListViewModelTest {
         val fresh = createViewModel(SavedStateHandle())
         fresh.viewIsReady(deviceLocale)
         assertEquals(2, selectedIndex(fresh))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `changed locale resolves translation again after empty load`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val newer: TranslationOptions.Specific = mockk()
+        val newerItem: TranslationOptionsItem.Specific = mockk()
+        val newerPoems = listOf(poems.last())
+        coEvery { getSelectedTranslationOption(match { it.deviceLocale == Locale.ENGLISH }) } returns flowOf(specificTranslation)
+        coEvery { getSelectedTranslationOption(match { it.deviceLocale == Locale.FRENCH }) } returns flowOf(newer)
+        every { translationOptionsItemMapper.mapToPresentation(newer) } returns newerItem
+        every { translationOptionsItemMapper.mapToDomain(newerItem) } returns newer
+        every { poemItemMapper.mapToPresentation(emptyList<Poem>()) } returns emptyList()
+        every { poemItemMapper.mapToPresentation(newerPoems) } returns listOf(poemItems.last())
+        coEvery { getPoems(match { it.translationOptions == specificTranslation }) } returns emptyList()
+        coEvery { getPoems(match { it.translationOptions == newer }) } returns newerPoems
+        viewModel.viewIsReady(Locale.ENGLISH)
+        assertEquals(PoemListViewModel.UiState.Empty, viewModel.uiState.value)
+        viewModel.viewIsReady(Locale.FRENCH)
+        assertEquals(listOf(poemItems.last()), (viewModel.uiState.value as PoemListViewModel.UiState.Loaded).poems)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

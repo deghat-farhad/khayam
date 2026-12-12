@@ -80,6 +80,8 @@ class PoemListViewModel @Inject constructor(
     private var loadInProgress = false
     private var loadGeneration = 0
     private var lastTranslationOption: TranslationOptionsItem? = null
+    private var currentLocale: Locale? = null
+    private var translationObserver: Job? = null
 
     private val _uiState: MutableStateFlow<UiState> =
         MutableStateFlow(UiState.Loading(isTranslationOptionSelected = true))
@@ -88,6 +90,20 @@ class PoemListViewModel @Inject constructor(
 
     fun viewIsReady(deviceLocale: Locale) {
         if (ready) {
+            if (currentLocale != deviceLocale) {
+                currentLocale = deviceLocale
+                translationObserver?.cancel()
+                loadGeneration++
+                loadInProgress = false
+                if (readFailed) {
+                    lastVisitedObserver?.cancel()
+                    lastVisited = lastVisitedStream()
+                    observeLastVisited()
+                    readFailed = false
+                }
+                onSelectedTranslationOptionChange(deviceLocale) { handleTranslationOptionSelection(it) }
+                return
+            }
             if (!loadInProgress && _uiState.value !is UiState.Loaded) {
                 lastTranslationOption?.let { option ->
                     if (readFailed) {
@@ -104,6 +120,7 @@ class PoemListViewModel @Inject constructor(
             return
         }
         ready = true
+        currentLocale = deviceLocale
         lastVisited = lastVisitedStream()
         onSelectedTranslationOptionChange(deviceLocale) { translationOptionsItem ->
             handleTranslationOptionSelection(
@@ -152,7 +169,7 @@ class PoemListViewModel @Inject constructor(
         deviceLocale: Locale,
         action: suspend (selectedPoemTranslationOptionsItem: TranslationOptionsItem) -> Unit,
     ) {
-        viewModelScope.launch {
+        translationObserver = viewModelScope.launch {
             val getSelectedTranslationOptionParams = GetSelectedTranslationOptionParams(
                 deviceLocale
             )
@@ -199,19 +216,16 @@ class PoemListViewModel @Inject constructor(
                 poemItem
             )
         )
+        initialPriorityActive = true
+        navigateToPoem(poemItem)
+        updateSearchState()
         viewModelScope.launch {
             selectionWriteMutex.withLock {
                 try {
                     setLastVisitedPoem(setLastVisitedPoemParams)
-                    initialPriorityActive = true
-                    navigateToPoem(poemItem)
-                    updateSearchState()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    initialPriorityActive = true
-                    navigateToPoem(poemItem)
-                    updateSearchState()
                     consumeEvent(Event.LastVisitedSaveFailed)
                 }
             }

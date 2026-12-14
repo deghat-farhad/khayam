@@ -9,6 +9,8 @@ import com.vuxur.khayyam.model.TranslationItem
 import java.util.TreeSet
 import javax.inject.Inject
 import kotlin.math.abs
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 class SearchManager @Inject constructor(
     private val findPoems: FindPoems,
@@ -17,6 +19,7 @@ class SearchManager @Inject constructor(
 ) {
     private val searchResultSet = TreeSet<Int>()
     private var searchPhrase: String? = null
+    private var searchGeneration = 0L
 
     suspend fun nearestSearchResultIndex(
         searchPhrase: String,
@@ -34,8 +37,13 @@ class SearchManager @Inject constructor(
         onResultCount: (Int) -> Unit,
         indexOf: (poemItem: PoemItem) -> Int,
     ): Int? {
-        val count = fetchSearchResult(searchPhrase, translation, indexOf)
-        onResultCount(count)
+        val generation = ++searchGeneration
+        searchResultSet.clear()
+        val results = fetchSearchResult(searchPhrase, translation, indexOf)
+        currentCoroutineContext().ensureActive()
+        if (generation != searchGeneration) return null
+        searchResultSet.addAll(results)
+        onResultCount(results.size)
         this.searchPhrase = searchPhrase
         val ceilingIndex = searchResultSet.ceiling(currentPoemItemIndex)
         val floorIndex = searchResultSet.floor(currentPoemItemIndex)
@@ -63,18 +71,15 @@ class SearchManager @Inject constructor(
         searchPhrase: String,
         translation: TranslationItem,
         indexOf: (poemItem: PoemItem) -> Int,
-    ): Int {
-        searchResultSet.clear()
+    ): List<Int> {
         if (searchPhrase.isNotBlank()) {
             val params =
                 FindPoemsParams(
                     searchPhrase,
                     translationItemMapper.mapToDomain(translation)
                 )
-            val results = poemItemMapper.mapToPresentation(findPoems(params)).map { indexOf(it) }
-            searchResultSet.addAll(results)
-            return results.size
+            return poemItemMapper.mapToPresentation(findPoems(params)).map { indexOf(it) }
         }
-        return 0
+        return emptyList()
     }
 }

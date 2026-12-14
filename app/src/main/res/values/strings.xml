@@ -38,4 +38,8 @@
     <string name="random_poem_notification_permission_rationale_caption">To send you a daily Khayyam poem, we need permission to show notifications. This helps you receive a new poem each day without opening the app.</string>
     <string name="allow">Allow</string>
     <string name="no_thanks">No Thanks</string>
+    <string name="no_poems_available">No poems available.</string>
+    <string name="poems_load_failed">Could not load poems.</string>
+    <string name="retry">Retry</string>
+    <string name="last_visited_save_failed">Could not save your place. It may not be restored next time.</string>
 </resources>

@@ -7,6 +7,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.vuxur.khayyam.domain.model.Poem
 import com.vuxur.khayyam.domain.model.Translation
 import com.vuxur.khayyam.domain.model.TranslationOptions
+import com.vuxur.khayyam.domain.usecase.poems.findPoems.FindPoems
 import com.vuxur.khayyam.domain.usecase.poems.getPoems.GetPoems
 import com.vuxur.khayyam.domain.usecase.settings.lastVositedPoem.getLastVisitedPoem.GetLastVisitedPoem
 import com.vuxur.khayyam.domain.usecase.settings.lastVositedPoem.setLastVisitedPoem.SetLastVisitedPoem
@@ -36,6 +37,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 import kotlin.random.Random
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -428,6 +430,40 @@ class PoemListViewModelTest {
             )
         }
         assertEquals(mockSearchState2, uiState.searchState)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `obsolete completion does not publish while replacement is pending`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val findPoems = mockk<FindPoems>()
+        val oldResult = CompletableDeferred<List<Poem>>()
+        val newResult = CompletableDeferred<List<Poem>>()
+        coEvery { findPoems.invoke(match { it.searchPhrase == "accepted" }) } returns listOf(poems.first())
+        coEvery { findPoems.invoke(match { it.searchPhrase == "old" }) } coAnswers { oldResult.await() }
+        coEvery { findPoems.invoke(match { it.searchPhrase == "new" }) } coAnswers { newResult.await() }
+        every { poemItemMapper.mapToPresentation(listOf(poems.first())) } returns listOf(poemItems.first())
+        every { poemItemMapper.mapToPresentation(listOf(poems.last())) } returns listOf(poemItems.last())
+        val realManager = SearchManager(findPoems, poemItemMapper, translationItemMapper)
+        viewModel = PoemListViewModel(
+            getPoems, poemItemMapper, getSelectedTranslationOption, translationOptionsItemMapper,
+            realManager, setLastVisitedPoem, getLastVisitedPoem, imageFileOutputStreamProvider,
+            imageFile, shareIntentProvider, useMatchSystemLanguageTranslation, useUntranslated,
+            savedStateHandle,
+        )
+        viewModel.viewIsReady(deviceLocale)
+        viewModel.navigateToNearestResult("accepted")
+        val accepted = (viewModel.uiState.value as PoemListViewModel.UiState.Loaded).searchState
+        assertEquals(PoemListViewModel.SearchState("accepted", true, false, true), accepted)
+        viewModel.navigateToNearestResult("old")
+        viewModel.navigateToNearestResult("new")
+        oldResult.complete(listOf(poems.first()))
+        assertEquals(accepted, (viewModel.uiState.value as PoemListViewModel.UiState.Loaded).searchState)
+        newResult.complete(listOf(poems.last()))
+        assertEquals(
+            PoemListViewModel.SearchState("new", true, true, false),
+            (viewModel.uiState.value as PoemListViewModel.UiState.Loaded).searchState,
+        )
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

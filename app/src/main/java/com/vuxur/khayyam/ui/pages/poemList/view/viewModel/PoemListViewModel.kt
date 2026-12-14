@@ -163,8 +163,11 @@ class PoemListViewModel @Inject constructor(
         }
     }
 
+    private var searchRequestGeneration = 0L
+
     fun navigateToNearestResult(searchPhrase: String) {
         (uiState.value as? UiState.Loaded)?.let { uiStateSnapshot ->
+            val generation = ++searchRequestGeneration
             viewModelScope.launch {
                 val nearestResult = searchManager.nearestSearchResultIndex(
                     searchPhrase,
@@ -173,6 +176,7 @@ class PoemListViewModel @Inject constructor(
                 ) {
                     poemList.indexOf(it)
                 }
+                if (generation != searchRequestGeneration) return@launch
                 if (nearestResult != null)
                     setCurrentPoemIndex(nearestResult)
                 updateSearchState()

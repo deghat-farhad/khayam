@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.paint
@@ -47,6 +48,7 @@ import com.vuxur.khayyam.utils.toLayoutDirection
 @Composable
 fun KSearchBar(
     modifier: Modifier = Modifier,
+    onOpen: () -> Unit = {},
     onChange: ((String) -> Unit)? = null,
     onNextResult: () -> Unit,
     onPreviousResult: () -> Unit,
@@ -55,6 +57,7 @@ fun KSearchBar(
     isTherePreviousResult: Boolean,
     translationItem: TranslationItem,
 ) {
+    var focused by remember { mutableStateOf(false) }
     var searchPhrase by remember { mutableStateOf("") }
     val isError = searchPhrase.isNotEmpty() && !isThereAnyResult
 
@@ -88,7 +91,10 @@ fun KSearchBar(
             ) {
                 TextField(
                     isError = isError,
-                    modifier = Modifier.weight(0.1f),
+                    modifier = Modifier.weight(0.1f).onFocusChanged {
+                        if (it.isFocused && !focused) onOpen()
+                        focused = it.isFocused
+                    },
                     colors = TextFieldDefaults.colors(
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,

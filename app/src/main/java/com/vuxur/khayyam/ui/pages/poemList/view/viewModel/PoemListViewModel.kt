@@ -6,6 +6,8 @@ import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.vuxur.khayyam.analytics.FirebaseSearchAnalytics
+import com.vuxur.khayyam.analytics.SearchAnalyticsTracker
 import com.vuxur.khayyam.di.UtilityModule
 import com.vuxur.khayyam.domain.usecase.poems.getPoems.GetPoems
 import com.vuxur.khayyam.domain.usecase.poems.getPoems.GetPoemsParams
@@ -49,7 +51,12 @@ class PoemListViewModel @Inject constructor(
     private val useMatchSystemLanguageTranslation: UseMatchSystemLanguageTranslation,
     private val useUntranslated: UseUntranslated,
     savedStateHandle: SavedStateHandle,
+    analytics: FirebaseSearchAnalytics? = null,
 ) : ViewModel() {
+
+    private val searchAnalytics = analytics?.let { SearchAnalyticsTracker(it, viewModelScope) }
+
+    fun searchOpened() { searchAnalytics?.opened() }
 
     val initialPoemId: Int? = savedStateHandle["initial_poem_id"]
 
@@ -164,12 +171,16 @@ class PoemListViewModel @Inject constructor(
     }
 
     fun navigateToNearestResult(searchPhrase: String) {
+        val searchId = searchAnalytics?.started()
         (uiState.value as? UiState.Loaded)?.let { uiStateSnapshot ->
             viewModelScope.launch {
-                val nearestResult = searchManager.nearestSearchResultIndex(
+                val nearestResult = if (searchAnalytics == null) {
+                    searchManager.nearestSearchResultIndex(searchPhrase, uiStateSnapshot.translation, uiStateSnapshot.currentItemIndex) { poemList.indexOf(it) }
+                } else searchManager.nearestSearchResultIndexObserved(
                     searchPhrase,
                     uiStateSnapshot.translation,
-                    uiStateSnapshot.currentItemIndex
+                    uiStateSnapshot.currentItemIndex,
+                    { count -> if (searchId != null) searchAnalytics?.completed(searchId, searchPhrase, uiStateSnapshot.translation, count) }
                 ) {
                     poemList.indexOf(it)
                 }

@@ -1,5 +1,6 @@
 package com.vuxur.khayyam.pages.poemList.view.viewModel
 
+import com.vuxur.khayyam.analytics.FirebaseSearchAnalytics
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -41,6 +42,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -744,6 +746,34 @@ class PoemListViewModelTest {
         viewModel.viewIsReady(deviceLocale)
 
         assertEquals(uiStateBeforeGetPoemsCall, viewModel.uiState.value)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `analytics receives loaded translation and sink failure preserves search state`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val analytics = mockk<FirebaseSearchAnalytics>()
+        every { analytics.completed(any(), any(), any()) } throws IllegalStateException("offline")
+        every { translationItem.locale } returns Locale.forLanguageTag("ru-RU")
+        every { translationItem.id } returns 17
+        val resultState = PoemListViewModel.SearchState("query", true, false, false)
+        every { searchManager.checkSearchState(any()) } returns resultState
+        coEvery { searchManager.nearestSearchResultIndexObserved(any(), any(), any(), any(), any()) } answers {
+            assertEquals(translationItem, secondArg<TranslationItem>())
+            arg<(Int) -> Unit>(3)(2)
+            null
+        }
+        val enabled = PoemListViewModel(
+            getPoems, poemItemMapper, getSelectedTranslationOption, translationOptionsItemMapper,
+            searchManager, setLastVisitedPoem, getLastVisitedPoem, imageFileOutputStreamProvider,
+            imageFile, shareIntentProvider, useMatchSystemLanguageTranslation, useUntranslated,
+            savedStateHandle, analytics,
+        )
+        enabled.viewIsReady(Locale.ENGLISH)
+        enabled.navigateToNearestResult("query")
+        advanceUntilIdle()
+        verify(exactly = 1) { analytics.completed("ru", 17, 2) }
+        assertEquals(resultState, (enabled.uiState.value as PoemListViewModel.UiState.Loaded).searchState)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

@@ -24,7 +24,18 @@ class SearchManager @Inject constructor(
         currentPoemItemIndex: Int,
         indexOf: (poemItem: PoemItem) -> Int,
     ): Int? {
-        fetchSearchResult(searchPhrase, translation, indexOf)
+        return nearestSearchResultIndexObserved(searchPhrase, translation, currentPoemItemIndex, {}, indexOf)
+    }
+
+    suspend fun nearestSearchResultIndexObserved(
+        searchPhrase: String,
+        translation: TranslationItem,
+        currentPoemItemIndex: Int,
+        onResultCount: (Int) -> Unit,
+        indexOf: (poemItem: PoemItem) -> Int,
+    ): Int? {
+        val count = fetchSearchResult(searchPhrase, translation, indexOf)
+        onResultCount(count)
         this.searchPhrase = searchPhrase
         val ceilingIndex = searchResultSet.ceiling(currentPoemItemIndex)
         val floorIndex = searchResultSet.floor(currentPoemItemIndex)
@@ -52,7 +63,7 @@ class SearchManager @Inject constructor(
         searchPhrase: String,
         translation: TranslationItem,
         indexOf: (poemItem: PoemItem) -> Int,
-    ) {
+    ): Int {
         searchResultSet.clear()
         if (searchPhrase.isNotBlank()) {
             val params =
@@ -60,9 +71,10 @@ class SearchManager @Inject constructor(
                     searchPhrase,
                     translationItemMapper.mapToDomain(translation)
                 )
-            searchResultSet.addAll(
-                poemItemMapper.mapToPresentation(findPoems(params)).map { indexOf(it) }
-            )
+            val results = poemItemMapper.mapToPresentation(findPoems(params)).map { indexOf(it) }
+            searchResultSet.addAll(results)
+            return results.size
         }
+        return 0
     }
 }

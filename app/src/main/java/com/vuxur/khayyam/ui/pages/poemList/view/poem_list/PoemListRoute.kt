@@ -99,6 +99,7 @@ fun PoemListRoute(
                 showTranslationSnackbar = state.showTranslationDecision,
                 onSetToUseUntranslated = viewModel::setToUseUntranslated,
                 onChooseNotToUseUntranslated = viewModel::translationDecisionMade,
+                onSearchOpen = viewModel::searchOpened,
                 highlightPhrase = state.searchState.searchPhrase
             )
         }

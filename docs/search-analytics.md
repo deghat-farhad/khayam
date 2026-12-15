@@ -1,0 +1,11 @@
+# Search analytics
+
+`search_open` has no parameters. It is emitted once per focus session on a completed pointer tap, Enter key activation, or accessibility click on the search field. Focus changes alone, including automatic restoration, do not emit it. Repeated activations while the field remains focused are suppressed; after focus leaves, a later activation is a distinct open. Cancelled pointer gestures do not emit it.
+
+`search_complete` is emitted when a nonblank input's search returns successfully and remains the newest input for 500 ms after completion. Each such completion is distinct; subsequent input, including a clear, invalidates a pending completion. Failed or cancelled searches do not complete. Parameters are `result_count` (nonnegative integer, including zero), `edition_id` (the selected translation's integer ID), and `language` (the selected translation's two- or three-letter language code, otherwise `unknown`). The selected translation is captured when the search starts; device locale, query text and poem text are never sent. The initial loaded selection supplies context; no event is sent while the list is loading. The original untranslated edition uses its selected ID and Persian language tag.
+
+## Manual Firebase DebugView verification — PENDING
+
+On a development device with a development Firebase configuration and a debug build, enable debug mode using `adb shell setprop debug.firebase.analytics.app com.vuxur.khayyam`, launch the app, and select that device in Firebase DebugView. Identify the development session and time in the verification record. Tap into search, enter a known matching query, wait for the results and debounce, then try a query with no results and clear it. Check the event names, counts, selected language and edition, and absence of text parameters. Move focus away and tap search again to verify a second open; check that a clear emits no completion. Disable debug mode afterwards with `adb shell setprop debug.firebase.analytics.app .none.`. Record device, build, time, and observed events if this is actually performed. Runtime delivery and device behavior are PENDING; no live evidence was collected.
+
+The merged search-ordering prerequisite rejects obsolete or cancelled results before accepting state and reporting a count. Fresh checks of this combined implementation are required.

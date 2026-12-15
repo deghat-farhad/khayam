@@ -53,6 +53,9 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
     lint {
         baseline = File("lint-baseline.xml")
         warningsAsErrors = true
@@ -98,6 +101,15 @@ dependencies {
     testRuntimeOnly(Libs.Test.junitPlatformLauncher)
     testImplementation(Libs.Test.mockk)
     testImplementation(Libs.Coroutines.kotlinxCoroutinesTest)
+    testImplementation(platform(Libs.AndroidX.Compose.Bom))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    // Pinned to the qualified Robolectric/API 36 test setup.
+    //noinspection NewerVersionAvailable
+    testImplementation("org.robolectric:robolectric:4.16.1")
+    // Keep Vintage aligned with the existing Jupiter 5.11.4 engine.
+    //noinspection NewerVersionAvailable
+    testRuntimeOnly("org.junit.vintage:junit-vintage-engine:5.11.4")
 
     implementation(Libs.Other.capturable)
 }

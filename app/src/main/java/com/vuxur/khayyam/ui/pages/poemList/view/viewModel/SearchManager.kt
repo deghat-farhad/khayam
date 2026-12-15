@@ -27,12 +27,23 @@ class SearchManager @Inject constructor(
         currentPoemItemIndex: Int,
         indexOf: (poemItem: PoemItem) -> Int,
     ): Int? {
+        return nearestSearchResultIndexObserved(searchPhrase, translation, currentPoemItemIndex, {}, indexOf)
+    }
+
+    suspend fun nearestSearchResultIndexObserved(
+        searchPhrase: String,
+        translation: TranslationItem,
+        currentPoemItemIndex: Int,
+        onResultCount: (Int) -> Unit,
+        indexOf: (poemItem: PoemItem) -> Int,
+    ): Int? {
         val generation = ++searchGeneration
         searchResultSet.clear()
         val results = fetchSearchResult(searchPhrase, translation, indexOf)
         currentCoroutineContext().ensureActive()
         if (generation != searchGeneration) return null
         searchResultSet.addAll(results)
+        onResultCount(results.size)
         this.searchPhrase = searchPhrase
         val ceilingIndex = searchResultSet.ceiling(currentPoemItemIndex)
         val floorIndex = searchResultSet.floor(currentPoemItemIndex)

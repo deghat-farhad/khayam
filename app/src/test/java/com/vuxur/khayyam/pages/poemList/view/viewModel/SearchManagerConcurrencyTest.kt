@@ -113,4 +113,21 @@ class SearchManagerConcurrencyTest {
         assertNull(manager.nextResult(5))
     }
 
+    @Test
+    fun `only accepted overlapping completion reports its count`() = runTest {
+        val counts = mutableListOf<Int>()
+        val old = async(start = CoroutineStart.UNDISPATCHED) {
+            manager.nearestSearchResultIndexObserved("old", translationItem, 5, { counts.add(it) }, indexOf)
+        }
+        val new = async(start = CoroutineStart.UNDISPATCHED) {
+            manager.nearestSearchResultIndexObserved("new", translationItem, 5, { counts.add(it) }, indexOf)
+        }
+        newResult.complete(emptyList())
+        assertNull(new.await())
+        oldResult.complete(listOf(oldPoem))
+        assertNull(old.await())
+        assertEquals(listOf(0), counts)
+        assertState("new", false, false, false)
+    }
+
 }

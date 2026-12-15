@@ -1,6 +1,9 @@
 package com.vuxur.khayyam.ui.pages.poemList.view.poem_list
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +29,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.paint
@@ -47,6 +63,7 @@ import com.vuxur.khayyam.utils.toLayoutDirection
 @Composable
 fun KSearchBar(
     modifier: Modifier = Modifier,
+    onOpen: () -> Unit = {},
     onChange: ((String) -> Unit)? = null,
     onNextResult: () -> Unit,
     onPreviousResult: () -> Unit,
@@ -55,6 +72,9 @@ fun KSearchBar(
     isTherePreviousResult: Boolean,
     translationItem: TranslationItem,
 ) {
+    val openDecision = remember { SearchOpenDecision() }
+    val focusRequester = remember { FocusRequester() }
+    val currentOnOpen by rememberUpdatedState(onOpen)
     var searchPhrase by remember { mutableStateOf("") }
     val isError = searchPhrase.isNotEmpty() && !isThereAnyResult
 
@@ -88,7 +108,30 @@ fun KSearchBar(
             ) {
                 TextField(
                     isError = isError,
-                    modifier = Modifier.weight(0.1f),
+                    modifier = Modifier.weight(0.1f)
+                        .focusRequester(focusRequester)
+                        .onFocusChanged { openDecision.focusChanged(it.isFocused) }
+                        .pointerInput(openDecision) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                if (waitForUpOrCancellation(PointerEventPass.Initial) != null && openDecision.activate()) {
+                                    currentOnOpen()
+                                }
+                            }
+                        }
+                        .onPreviewKeyEvent {
+                            if (it.type == KeyEventType.KeyUp && (it.key == Key.Enter || it.key == Key.NumPadEnter)) {
+                                if (openDecision.activate()) currentOnOpen()
+                            }
+                            false
+                        }
+                        .semantics {
+                            onClick {
+                                focusRequester.requestFocus()
+                                if (openDecision.activate()) currentOnOpen()
+                                true
+                            }
+                        },
                     colors = TextFieldDefaults.colors(
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,

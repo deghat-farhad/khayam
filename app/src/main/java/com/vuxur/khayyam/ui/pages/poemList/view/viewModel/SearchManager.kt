@@ -9,6 +9,8 @@ import com.vuxur.khayyam.model.TranslationItem
 import java.util.TreeSet
 import javax.inject.Inject
 import kotlin.math.abs
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 class SearchManager @Inject constructor(
     private val findPoems: FindPoems,
@@ -17,6 +19,7 @@ class SearchManager @Inject constructor(
 ) {
     private val searchResultSet = TreeSet<Int>()
     private var searchPhrase: String? = null
+    private var searchGeneration = 0L
 
     suspend fun nearestSearchResultIndex(
         searchPhrase: String,
@@ -24,7 +27,23 @@ class SearchManager @Inject constructor(
         currentPoemItemIndex: Int,
         indexOf: (poemItem: PoemItem) -> Int,
     ): Int? {
-        fetchSearchResult(searchPhrase, translation, indexOf)
+        return nearestSearchResultIndexObserved(searchPhrase, translation, currentPoemItemIndex, {}, indexOf)
+    }
+
+    suspend fun nearestSearchResultIndexObserved(
+        searchPhrase: String,
+        translation: TranslationItem,
+        currentPoemItemIndex: Int,
+        onResultCount: (Int) -> Unit,
+        indexOf: (poemItem: PoemItem) -> Int,
+    ): Int? {
+        val generation = ++searchGeneration
+        searchResultSet.clear()
+        val results = fetchSearchResult(searchPhrase, translation, indexOf)
+        currentCoroutineContext().ensureActive()
+        if (generation != searchGeneration) return null
+        searchResultSet.addAll(results)
+        onResultCount(results.size)
         this.searchPhrase = searchPhrase
         val ceilingIndex = searchResultSet.ceiling(currentPoemItemIndex)
         val floorIndex = searchResultSet.floor(currentPoemItemIndex)
@@ -52,17 +71,15 @@ class SearchManager @Inject constructor(
         searchPhrase: String,
         translation: TranslationItem,
         indexOf: (poemItem: PoemItem) -> Int,
-    ) {
-        searchResultSet.clear()
+    ): List<Int> {
         if (searchPhrase.isNotBlank()) {
             val params =
                 FindPoemsParams(
                     searchPhrase,
                     translationItemMapper.mapToDomain(translation)
                 )
-            searchResultSet.addAll(
-                poemItemMapper.mapToPresentation(findPoems(params)).map { indexOf(it) }
-            )
+            return poemItemMapper.mapToPresentation(findPoems(params)).map { indexOf(it) }
         }
+        return emptyList()
     }
 }

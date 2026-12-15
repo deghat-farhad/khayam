@@ -61,6 +61,7 @@ fun PoemListScreen(
     onSetToUseUntranslated: () -> Unit,
     onChooseNotToUseUntranslated: () -> Unit,
     highlightPhrase: String?,
+    onSearchOpen: () -> Unit = {},
 ) {
     var capture by remember { mutableStateOf({ _: Bitmap -> }) }
 
@@ -167,6 +168,7 @@ fun PoemListScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp, start = 20.dp, end = 20.dp),
+                onOpen = onSearchOpen,
                 onChange = onSearch,
                 onNextResult = onNextResult,
                 onPreviousResult = onPreviousResult,

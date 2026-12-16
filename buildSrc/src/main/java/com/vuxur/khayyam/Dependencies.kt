@@ -1,10 +1,10 @@
 import Versions.hiltVersion
 
 object Versions {
-    const val kspVersion = "2.2.20-2.0.3"
-    const val hiltVersion = "2.57.2"
+    const val kspVersion = "2.3.15"
+    const val hiltVersion = "2.58"
     const val androidGradlePluginVersion = "8.13.2"
-    const val kotlinVersion = "2.2.20"
+    const val kotlinVersion = "2.3.21"
     const val googleServiceVersion = "4.4.2"
     const val crashlyticsVersion = "3.0.1"
 }

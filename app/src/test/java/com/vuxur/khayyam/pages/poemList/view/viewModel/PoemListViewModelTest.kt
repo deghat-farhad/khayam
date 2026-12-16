@@ -1,5 +1,6 @@
 package com.vuxur.khayyam.pages.poemList.view.viewModel
 
+import com.vuxur.khayyam.analytics.FirebaseCopyAnalytics
 import com.vuxur.khayyam.analytics.FirebaseSearchAnalytics
 import android.content.Intent
 import android.graphics.Bitmap
@@ -810,6 +811,34 @@ class PoemListViewModelTest {
             PoemListViewModel.SearchState("query", true, true, true),
             (enabled.uiState.value as PoemListViewModel.UiState.Loaded).searchState,
         )
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `copy requests use selected context and analytics failure preserves text and feedback`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val analytics = mockk<FirebaseCopyAnalytics>()
+        every { analytics.requested(any(), any()) } throws IllegalStateException("offline")
+        every { translationItem.locale } returns Locale.forLanguageTag("ru-RU")
+        every { translationItem.id } returns 17
+        val enabled = PoemListViewModel(
+            getPoems, poemItemMapper, getSelectedTranslationOption, translationOptionsItemMapper,
+            searchManager, setLastVisitedPoem, getLastVisitedPoem, imageFileOutputStreamProvider,
+            imageFile, shareIntentProvider, useMatchSystemLanguageTranslation, useUntranslated,
+            savedStateHandle, copyAnalytics = analytics,
+        )
+        assertEquals(null, enabled.copyPoem())
+        enabled.viewIsReady(deviceLocale)
+        verify(exactly = 0) { analytics.requested(any(), any()) }
+        val expected = listOf(poemItems[lastVisitedPoemIndex].hemistich1, poemItems[lastVisitedPoemIndex].hemistich2,
+            poemItems[lastVisitedPoemIndex].hemistich3, poemItems[lastVisitedPoemIndex].hemistich4).joinToString("\n")
+        assertEquals(expected, enabled.copyPoem())
+        val event = (enabled.uiState.value as PoemListViewModel.UiState.Loaded).events.first()
+        assertEquals(expected, (event as PoemListViewModel.Event.CopyPoemText).copiedPoem)
+        enabled.onEventConsumed(event)
+        enabled.uiState.value
+        assertEquals(expected, enabled.copyPoem())
+        verify(exactly = 2) { analytics.requested("ru", 17) }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

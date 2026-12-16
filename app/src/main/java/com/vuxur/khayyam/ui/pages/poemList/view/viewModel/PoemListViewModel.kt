@@ -6,6 +6,8 @@ import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.vuxur.khayyam.analytics.CopyAnalyticsTracker
+import com.vuxur.khayyam.analytics.FirebaseCopyAnalytics
 import com.vuxur.khayyam.analytics.FirebaseSearchAnalytics
 import com.vuxur.khayyam.analytics.SearchAnalyticsTracker
 import com.vuxur.khayyam.di.UtilityModule
@@ -52,8 +54,10 @@ class PoemListViewModel @Inject constructor(
     private val useUntranslated: UseUntranslated,
     savedStateHandle: SavedStateHandle,
     analytics: FirebaseSearchAnalytics? = null,
+    copyAnalytics: FirebaseCopyAnalytics? = null,
 ) : ViewModel() {
 
+    private val copyAnalyticsTracker = copyAnalytics?.let(::CopyAnalyticsTracker)
     private val searchAnalytics = analytics?.let { SearchAnalyticsTracker(it, viewModelScope) }
 
     fun searchOpened() { searchAnalytics?.opened() }
@@ -224,7 +228,9 @@ class PoemListViewModel @Inject constructor(
 
     fun copyPoem(): String? {
         return (uiState.value as? UiState.Loaded)?.let { uiStateSnapshot ->
-            val poemText = assemblePoem(poemList[uiStateSnapshot.currentItemIndex])
+            val poem = uiStateSnapshot.poems.getOrNull(uiStateSnapshot.currentItemIndex) ?: return null
+            val poemText = assemblePoem(poem)
+            copyAnalyticsTracker?.requested(uiStateSnapshot.translation)
             consumeEvent(Event.CopyPoemText(poemText))
             poemText
         }
